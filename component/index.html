@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run the test</title>
+<style>
+  body { font: 16px/1.5 "Source Sans Pro", system-ui, sans-serif; margin: 0; padding: 4px 2px; color: #31333f; background: #fff; }
+  button { font: inherit; padding: 8px 16px; margin: 0 8px 8px 0; border-radius: 8px; border: 1px solid #b42318; background: #fff; color: #b42318; cursor: pointer; }
+  #run { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible { outline: 3px solid #f5a623; outline-offset: 2px; }
+  progress { width: 100%; max-width: 480px; height: 10px; display: block; margin-bottom: 6px; }
+  [hidden] { display: none !important; }
+  .bad { color: #b42318; }
+</style>
+</head>
+<body>
+<button id="run" type="button" disabled>Run automatic assessment</button><button id="stop" type="button" hidden>Stop</button>
+<progress id="bar" max="9" value="0" hidden aria-label="Progress"></progress>
+<div id="status" role="status">Looking for the extension…</div><div id="time"></div>
+<script>
+'use strict';
+// Streamlit's component protocol, version 1. This frame knows one request number and passes on nothing else.
+const $ = id => document.getElementById(id);
+const STEPS = { open: 'Opening the assistant', page: 'Checking the assistant page', conversation: 'Opening a new conversation', mode: 'Choosing and verifying the reasoning mode', upload: 'Uploading the two documents',
+  prompt: 'Entering the question', submit: 'Sending the question once', answer: 'Waiting for the answer', capture: 'Checking the answer' };
+let request = '', present = false, running = false, startedAt = 0, heard = 0, result = null, tries = 0;
+
+// Streamlit serves this frame and the page around it from the same address, so messages go to and come from that address only.
+const HOME = location.origin;
+const toStreamlit = (type, data) => window.parent.postMessage({ isStreamlitMessage: true, type, ...data }, HOME);
+function say(text, bad) { $('status').textContent = text; $('status').className = bad ? 'bad' : ''; size(); }
+function size() { toStreamlit('streamlit:setFrameHeight', { height: document.body.scrollHeight + 8 }); }
+function draw() {
+  $('run').disabled = !present || running || !request || !!result; $('stop').hidden = $('bar').hidden = !running;
+  $('time').textContent = running ? `Elapsed: ${clock(Date.now() - startedAt)}` : ''; size();
+}
+const clock = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+/** Until the session has taken the result (it then gives a new request number). */
+function deliver() { if (!result || tries++ > 12) return; toStreamlit('streamlit:setComponentValue', { value: { request_id: request, ...result }, dataType: 'json' }); setTimeout(deliver, 5000); }
+
+window.addEventListener('message', e => {
+  if (e.origin !== HOME || !e.data || typeof e.data !== 'object') return;
+  const d = e.data;
+  if (e.source === window.parent && d.type === 'streamlit:render') {
+    const next = String((d.args || {}).request_id || '');
+    if (!/^[0-9a-f]{32}$/.test(next)) return;
+    if (next !== request) { request = next; document.documentElement.dataset.requestId = next; result = null; tries = 0; running = false; window.postMessage({ source: 'assistant-page', type: 'request' }, HOME); if (present) say('Ready.'); }
+    draw(); return;
+  }
+  if (e.source !== window || d.source !== 'assistant-extension') return;
+  if (d.type === 'present') { if (!present) say('Ready.'); present = true; draw(); return; }
+  if (d.type === 'lost') { running = false; present = false; say('The connection to the extension was lost. Load this page anew.', true); draw(); return; }
+  if (d.requestId !== request || result) return;
+  heard = Date.now();
+  if (d.type === 'progress') {
+    running = true; startedAt = Date.now() - d.elapsed; $('bar').value = Object.keys(STEPS).indexOf(d.step) + 1;
+    say(`${STEPS[d.step] || 'Working'}.${d.step === 'submit' ? '' : d.sent ? ' The question has been sent.' : ' Nothing has been sent yet.'}`);
+  } else if (d.type === 'result') { running = false; result = d.result; say('Finished.'); deliver(); }
+  else if (d.type === 'idle' && d.busy) say('A test started from another page is still running. Its result will not appear here.', true);
+  else if (d.type === 'refused') { running = false; say(d.code === 'BUSY' ? 'Another test is still running in this browser. Nothing new was started.' : 'This request was already used. Load this page anew.', true); }
+  draw();
+});
+setInterval(() => { if (!running) return; $('time').textContent = `Elapsed: ${clock(Date.now() - startedAt)}${Date.now() - heard > 30000 ? '. No news from the extension for a while.' : ''}`; }, 1000);
+
+toStreamlit('streamlit:componentReady', { apiVersion: 1 });
+window.postMessage({ source: 'assistant-page', type: 'ping' }, HOME);
+setTimeout(() => { if (!present) say('The extension was not found. Install it in this Chrome profile, then load this page anew.', true); }, 2000);
+</script>
+</body>
+</html>
