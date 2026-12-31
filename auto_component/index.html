@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Two inputs</title>
+<style>
+  body { font: 16px/1.5 "Source Sans Pro", system-ui, sans-serif; margin: 0; padding: 4px 2px; color: #31333f; background: #fff; }
+  .field { margin: 0 0 14px; max-width: 520px; }
+  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  input { font: inherit; box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid #8a8f98; border-radius: 8px; background: #fff; color: inherit; }
+  input[type=file] { padding: 14px 10px; border-style: dashed; }
+  input:disabled { opacity: .6; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #f5a623; outline-offset: 2px; }
+  button { font: inherit; padding: 8px 16px; margin: 0 0 8px; border-radius: 8px; border: 1px solid #b42318; background: #fff; color: #b42318; cursor: pointer; }
+  progress { width: 100%; max-width: 520px; height: 10px; display: block; margin-bottom: 6px; }
+  .note { min-height: 1.5em; font-size: 14px; }
+  [hidden] { display: none !important; }
+  .bad { color: #b42318; } .good { color: #1a7f37; }
+</style>
+</head>
+<body>
+<div class="field"><label for="number">IL application number</label><input id="number" type="text" inputmode="numeric" maxlength="20" autocomplete="off" spellcheck="false" disabled aria-describedby="numberNote"><div class="note" id="numberNote"></div></div>
+<div class="field"><label for="pdf">Most recent IL claims (PDF)</label><input id="pdf" type="file" accept=".pdf,application/pdf" autocomplete="off" disabled aria-describedby="pdfNote"><div class="note" id="pdfNote"></div></div>
+<button id="stop" type="button" hidden>Stop</button>
+<progress id="bar" max="9" value="0" hidden aria-label="Progress"></progress>
+<div id="status" role="status">Looking for the extension…</div><div id="time"></div>
+<script>
+'use strict';
+// Streamlit's component protocol, version 1. This frame reports the two inputs to its session. Only when the session has accepted them
+// does it ask the extension to start, once for each request number. The extension checks for itself that the inputs were made by hand.
+const $ = id => document.getElementById(id);
+const STEPS = { open: 'Opening the assistant', page: 'Checking the assistant page', conversation: 'Opening a new conversation', mode: 'Choosing and verifying the reasoning mode', upload: 'Uploading the two documents',
+  prompt: 'Entering the question', submit: 'Sending the question once', answer: 'Waiting for the answer', capture: 'Checking the answer' };
+const WAITING = 'Enter the number and choose the PDF, in either order. The assessment starts by itself as soon as both are accepted.';
+const OVER = 'This assessment is over. To run it again, load this page anew and make both inputs again.';
+const hex = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+const FRAME = hex(), LARGEST = 1000000;
+let present = false, lost = false, running = false, startedAt = 0, heard = 0;
+let entry = '', number = '', pdf = '', reading = 0, timer = 0;      // the inputs last reported
+let request = '', result = null; const started = new Set();         // the run
+let sending = null, tries = 0;                                       // the message the session has not confirmed yet
+
+// Streamlit serves this frame and the page around it from the same address, so messages go to and come from that address only.
+const HOME = location.origin;
+const toStreamlit = (type, data) => window.parent.postMessage({ isStreamlitMessage: true, type, ...data }, HOME);
+function size() { toStreamlit('streamlit:setFrameHeight', { height: document.body.scrollHeight + 8 }); }
+function say(text, bad) { $('status').textContent = text; $('status').className = bad ? 'bad' : ''; size(); }
+const clock = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+function draw() {
+  $('number').disabled = $('pdf').disabled = !present || lost || !!request;   // no changes during a run
+  $('stop').hidden = $('bar').hidden = !running; $('time').textContent = running ? `Elapsed: ${clock(Date.now() - startedAt)}` : ''; size();
+}
+function note(id, n) { $(id).textContent = n ? n.text : ''; $(id).className = `note ${n ? (n.ok ? 'good' : 'bad') : ''}`; }
+
+/** Repeated until the session has confirmed it; the session takes each message only once. */
+function send(value) { sending = value; tries = 0; push(value); }
+function push(value) { if (sending !== value || tries++ > 12) return; toStreamlit('streamlit:setComponentValue', { value, dataType: 'json' }); setTimeout(push, 5000, value); }
+
+function report() { clearTimeout(timer); if (request || !present || lost) return; entry = hex(); number = $('number').value; say(WAITING); send({ kind: 'inputs', frame: FRAME, entry, number, pdf }); }
+$('number').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(report, 900); });
+$('number').addEventListener('change', () => { if ($('number').value !== number) report(); });
+$('pdf').addEventListener('change', async () => {
+  const file = $('pdf').files[0], mine = ++reading; pdf = '';
+  if (file) { let text = '!'; if (file.size <= LARGEST) { text = ''; for (const b of new Uint8Array(await file.arrayBuffer())) text += String.fromCharCode(b); text = btoa(text); } if (mine !== reading) return; pdf = text; }
+  report();
+});
+
+function ended(again) {   // the run is over, or never began
+  running = false; request = ''; result = null;
+  if (again) { $('pdf').value = ''; pdf = ''; }   // to try once more, the PDF must be chosen again
+  say(again ? WAITING : OVER); draw();
+}
+
+window.addEventListener('message', e => {
+  if (e.origin !== HOME || !e.data || typeof e.data !== 'object') return;
+  const d = e.data;
+  if (e.source === window.parent && d.type === 'streamlit:render') {
+    const a = d.args || {}, go = a.go;
+    if (sending && (sending.kind === 'inputs' ? a.entry === sending.entry : a.done === sending.request_id)) sending = null;
+    if (request && a.done === request) ended(!result || !result.sent);
+    if (!request && a.entry === entry) { note('numberNote', a.number_note); note('pdfNote', a.pdf_note); }
+    if (go && !request && go.entry === entry && /^[0-9a-f]{32}$/.test(go.request_id) && !started.has(go.request_id) && $('number').value === number) {
+      clearTimeout(timer); started.add(go.request_id); request = go.request_id; document.documentElement.dataset.requestId = request; running = true; startedAt = heard = Date.now(); $('bar').value = 0;
+      say('Both inputs were accepted. The assessment starts now.'); window.postMessage({ source: 'assistant-page', type: 'start' }, HOME);
+    }
+    draw(); return;
+  }
+  if (e.source !== window || d.source !== 'assistant-extension') return;
+  if (d.type === 'present') { if (!present) { present = true; say(WAITING); } draw(); return; }
+  if (d.type === 'lost') { running = false; lost = true; say('The connection to the extension was lost. Load this page anew.', true); draw(); return; }
+  if (!request || d.requestId !== request || result) return;
+  heard = Date.now();
+  if (d.type === 'progress') {
+    running = true; startedAt = Date.now() - d.elapsed; $('bar').value = Object.keys(STEPS).indexOf(d.step) + 1;
+    say(`${STEPS[d.step] || 'Working'}.${d.step === 'submit' ? '' : d.sent ? ' The question has been sent.' : ' Nothing has been sent yet.'}`);
+  } else if (d.type === 'result') { running = false; result = d.result; say('Finished.'); send({ kind: 'result', request_id: request, ...result }); }
+  else if (d.type === 'refused') { running = false; result = { sent: false }; say('Nothing was started.', true); send({ kind: 'refused', request_id: request, code: d.code }); }
+  draw();
+});
+setInterval(() => { if (!running) return; $('time').textContent = `Elapsed: ${clock(Date.now() - startedAt)}${Date.now() - heard > 30000 ? '. No news from the extension for a while.' : ''}`; }, 1000);
+
+$('number').value = ''; $('pdf').value = '';
+toStreamlit('streamlit:componentReady', { apiVersion: 1 });
+window.postMessage({ source: 'assistant-page', type: 'ping' }, HOME);
+setTimeout(() => { if (!present) say('The extension was not found. Install it in this Chrome profile, then load this page anew.', true); }, 2000);
+</script>
+</body>
+</html>

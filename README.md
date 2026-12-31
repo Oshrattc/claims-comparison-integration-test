@@ -11,3 +11,13 @@ browser, without the page ever handling documents, questions or sign-in details?
 - No accounts, keys, files, analytics or database.
 
 Start file: `streamlit_app.py`. Python 3.12.
+
+## Second page: automatic start
+
+The page "Automatic start" has no start button. The visitor enters an invented application number and chooses an invented claims PDF, in
+either order; the same fixed test then starts by itself, once.
+
+- The session checks both inputs. Any other number or document is refused; nothing else can be submitted through this page.
+- The extension starts only if it has itself seen both inputs being made by hand on this page since it was loaded. Opening or loading the
+  page anew starts nothing.
+- The chosen PDF is sent to this page's server only for that check. It is not stored.
