@@ -23,3 +23,15 @@ either order; the same fixed test then starts by itself, once.
 - The chosen PDF is sent to this page's server only for that check. It is not stored.
 - The title of the browser tab shows the state: assessing, completed, stopped or attention required.
 - The page tells the extension when the outcome is really on the screen; only then is the end announced.
+
+## Third page: published claims
+
+The page "Published claims" works like the second one, with two published claim sets instead of invented ones. It accepts exactly one
+application number and one claims document, both recognised by their SHA-256; nothing else can be submitted.
+
+- The chosen document never reaches this server. The browser computes its SHA-256 and sends only that.
+- The question and the other document are inside the visitor's own extension, not in this repository.
+- Only the form of the answer is checked: one record for each claim, filled fields, existing claim numbers, a proper end. The page never
+  says that a comparison is right.
+- If the form is right, the records are shown word for word; otherwise only codes and claim numbers are given. The original answer stays
+  in the visitor's browser.
