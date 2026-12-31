@@ -21,3 +21,5 @@ either order; the same fixed test then starts by itself, once.
 - The extension starts only if it has itself seen both inputs being made by hand on this page since it was loaded. Opening or loading the
   page anew starts nothing.
 - The chosen PDF is sent to this page's server only for that check. It is not stored.
+- The title of the browser tab shows the state: assessing, completed, stopped or attention required.
+- The page tells the extension when the outcome is really on the screen; only then is the end announced.

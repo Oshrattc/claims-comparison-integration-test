@@ -71,13 +71,22 @@ function ended(again) {   // the run is over, or never began
   say(again ? WAITING : OVER); draw();
 }
 
+/** Tells the extension that the examiner can see the outcome: only when it is really drawn on the page, not when it was merely sent. */
+function whenShown(id, outcome) {
+  const tell = () => window.postMessage({ source: 'assistant-page', type: 'available', requestId: id, outcome }, HOME);
+  let page = null; try { page = window.parent.document; page.body.querySelector('div'); } catch (e) { setTimeout(tell, 1500); return; }
+  const drawn = () => { const box = page.querySelector(`.st-key-outcome_${id}`); return !!box && (outcome !== 'complete' || box.querySelectorAll('tbody tr').length === 5); };
+  if (drawn()) { tell(); return; }
+  const watch = new MutationObserver(() => { if (drawn()) { watch.disconnect(); tell(); } }); watch.observe(page.body, { childList: true, subtree: true });
+}
+
 window.addEventListener('message', e => {
   if (e.origin !== HOME || !e.data || typeof e.data !== 'object') return;
   const d = e.data;
   if (e.source === window.parent && d.type === 'streamlit:render') {
     const a = d.args || {}, go = a.go;
     if (sending && (sending.kind === 'inputs' ? a.entry === sending.entry : a.done === sending.request_id)) sending = null;
-    if (request && a.done === request) ended(!result || !result.sent);
+    if (request && a.done === request) { const id = request; if (a.outcome === 'lost') request = ''; else { ended(!result || !result.sent); whenShown(id, a.outcome); } }
     if (!request && a.entry === entry) { note('numberNote', a.number_note); note('pdfNote', a.pdf_note); }
     if (go && !request && go.entry === entry && /^[0-9a-f]{32}$/.test(go.request_id) && !started.has(go.request_id) && $('number').value === number) {
       clearTimeout(timer); started.add(go.request_id); request = go.request_id; document.documentElement.dataset.requestId = request; running = true; startedAt = heard = Date.now(); $('bar').value = 0;
@@ -87,7 +96,7 @@ window.addEventListener('message', e => {
   }
   if (e.source !== window || d.source !== 'assistant-extension') return;
   if (d.type === 'present') { if (!present) { present = true; say(WAITING); } draw(); return; }
-  if (d.type === 'lost') { running = false; lost = true; say('The connection to the extension was lost. Load this page anew.', true); draw(); return; }
+  if (d.type === 'lost') { running = false; lost = true; say('The connection to the extension was lost. Load this page anew.', true); if (request && !result) send({ kind: 'lost', request_id: request }); draw(); return; }
   if (!request || d.requestId !== request || result) return;
   heard = Date.now();
   if (d.type === 'progress') {
