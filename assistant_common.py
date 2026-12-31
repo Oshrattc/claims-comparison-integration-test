@@ -8,22 +8,29 @@ import streamlit.components.v1 as components
 COLUMNS = ('IL claim', 'IL refers to', 'Closest EP claim', 'EP refers to', 'Relation', 'Decisive difference')
 STATUSES = ('complete', 'withheld', 'failed', 'stopped', 'interrupted')
 TIMES = ('preparation', 'upload', 'answer', 'total')
-# What the invented documents say: (refers to, what the claim requires beyond a plain lamp, with everything inherited)
-_IL = {'IL 1': ('none', set()), 'IL 2': ('IL 1', {'waterproof'}), 'IL 3': ('IL 2', {'waterproof', 'magnetic'}), 'IL 4': ('IL 1', {'sensor'}), 'IL 5': ('IL 4', {'sensor', 'colour'})}
-_EP = {'EP 1': ('none', set()), 'EP 2': ('EP 1', {'sensor'}), 'EP 3': ('EP 1', {'waterproof'}), 'EP 4': ('EP 1', {'magnetic'}), 'EP 5': ('EP 2', {'sensor', 'colour', 'remote'})}
-_NAMED_BY = {'waterproof': ('waterproof', 'water proof', 'depth'), 'magnetic': ('magnetic', 'holding force'), 'sensor': ('brightness', 'sensor', 'ambient'), 'colour': ('colour temperature', 'color temperature', '2700'), 'remote': ('remote',)}
-_WORDS = set((
-    'a additional additionally adds added also an and any are as at base both brings but by claim claims comparison compared comprise comprises comprising contain contains covers defines demands dependency '
-    'depends dependent difference differences different differ differs do does each element equal equivalent every explicit explicitly extra feature features for from further furthermore has have having '
-    'here however identical imposes in include included includes including inherit inherited inheriting inherits instead is it its lack lacking lacks leaves limitation limitations limited limits makes '
-    'mandates mandatory mention mentioned mentions merely missing more narrower broader must needs neither no non none nor not number numbering numbers of on only optional optionally or other otherwise '
-    'present absent parent recite recited recites refer reference refers require required requirement requirements requires s same scope specified specifies specify states technical than that the their '
-    'them there therefore these they this through thus to unlike via vs was where whereas wherein which while with within without wording yet portable lamp housing light source mounted rechargeable battery '
-    'powers waterproof waterproofing water proof depth metre metres meter meters magnetic base holding force least minimum brightness sensor switch switches switching ambient below lux emits emitting '
-    'emitted colour color temperature range between remote control controls il ep '
-    'adding emit power powered mount mounting depend impose define cover limit mandate demand elements condition conditions force strength newton newtons kelvin threshold level value values specifically specific solely simply rather already whether while although though however still turn turns turning off automatically colder warmer narrow broad stricter subject matter invented document documents claimed inherently indirectly directly own above under up are been being can may not').split())
-_CLAIM_NUMBERS = re.compile(r'\b(IL|EP|claims?)( claims?)? [1-5]\b((, | and | or | to )[1-5]\b)*(?!\.\d)', re.I)
-_MEASURES = re.compile(r'\b2\.5 ?(m|met(re|er)s?)\b|\b15 ?N\b|\b10 ?(±|\+/-) ?2 ?(lux\b)?|\b2700 ?K?( ?(to|and|-|–|—) ?3000 ?K)\b|\b(2700|3000) ?K\b')
+# What the invented documents say. w = housing waterproof to 2.5 m, m = magnetic base, s = brightness sensor, c = colour temperature,
+# r = remote control: (refers to, what the claim requires beyond a plain lamp, with everything inherited)
+_IL = {'IL 1': ('none', set()), 'IL 2': ('IL 1', set('w')), 'IL 3': ('IL 2', set('wm')), 'IL 4': ('IL 1', set('s')), 'IL 5': ('IL 4', set('sc'))}
+_EP = {'EP 1': ('none', set()), 'EP 2': ('EP 1', set('s')), 'EP 3': ('EP 1', set('w')), 'EP 4': ('EP 1', set('m')), 'EP 5': ('EP 2', set('scr'))}
+_CLAIMS = {**_IL, **_EP}
+_OPTIONAL = {'IL 5': set('r'), 'EP 3': set('m')}
+
+# How a difference may be written. Each feature with its own measures, and each other word, becomes one sign; everything else is refused.
+_RANGE = r'2700 ?k? ?(?:to|and|-|–|—) ?3000 ?k\b'
+_LUX = r'below 10 ?(?:±|\+/-) ?2 ?lux\b'
+_FEATURES = {
+    'w': r'(?:(?:lamp )?housing (?:(?:that |which )?(?:is |must be |to be |be |being )?))?\b(?:waterproof(?:ing|ness)?|water[ -]proof)\b(?: (?:the )?(?:lamp )?housing\b)?(?:,? \(?(?:(?:to|at|with|for|of) )?(?:(?:a|the) )?(?:minimum )?(?:depth )?(?:of )?(?:at least )?2\.5 ?(?:m|met(?:re|er)s?)\b\)?)?|\bdepth of (?:at least )?2\.5 ?(?:m|met(?:re|er)s?)\b',
+    'm': r'\bmagnetic (?:lamp )?base\b(?:,? \(?(?:(?:with|having|and|of|providing) )?(?:(?:a|the|its) )?(?:(?:minimum )?(?:magnetic )?holding (?:force|strength) )?(?:of )?(?:at least |a minimum of |minimum )?15 ?n(?:ewtons?)?\b\)?)?|\bholding force of (?:at least )?15 ?n(?:ewtons?)?\b',
+    's': r'\b(?:ambient )?(?:light |brightness )?sensor\b(?: (?:that|which|to|for|and) (?:automatically )?(?:switch(?:es|ing)?|turn(?:s|ing)?)\b(?: on\b)?(?: (?:the )?(?:light source|light|lamp)\b)?(?: on\b)?)?(?: \(?(?:(?:when|if|at|once) )?(?:the )?(?:ambient )?(?:(?:light|brightness)(?: level)? )?(?:(?:is|falls|drops) )?' + _LUX + r'\)?)?|\bswitch(?:es)? (?:on )?(?:the light(?: source)? on )?(?:when the ambient light is )?' + _LUX,
+    'c': r'(?:\blight source (?:that |which )?)?(?:\bemit(?:s|ting|ted)? )?(?:\blight )?(?:\b(?:at|with|of|having|in) )?(?:\b(?:a|the) )?\bcolou?r temperature\b(?: range\b)?(?: \(?(?:(?:of|from|between|in the range of) )?' + _RANGE + r'\)?)?|\bemit(?:s|ting|ted)? light (?:at|of|with|between) ' + _RANGE,
+    'r': r'\bremote[ -]?control(?:ler)?\b'}
+_SIGNS = {sign: set(words.split()) for sign, words in {
+    '+': 'require requires required requiring requirement requirements mandatory mandate mandates mandated need needs needed demand demands demanded must comprise comprises comprised comprising include includes included including '
+         'has have having contain contains contained containing recite recites recited specify specifies specified define defines defined state states stated add adds adding impose imposes inherit inherits inherited inheriting present with',
+    '-': 'not no without lack lacks lacking absent missing omits', '?': 'optional optionally may', '!': 'only solely exclusively', 'A': 'additional additionally extra further furthermore more', 'n': 'mention mentions mentioned',
+    '<': 'unlike than beyond', '@': 'in by for from of within under to via through on', '&': 'and', ';': 'whereas while but although though however yet that which where because since', 'B': 'both each',
+    '': 'a an the its it this is are be being been as does do also merely just simply explicitly explicit specifically one makes leaves claim claims lamp feature features element limitation limitations technical'}.items()}
+_SIGN_OF = {word: sign for sign, words in _SIGNS.items() for word in words}
 _FIELDS = {'request_id', 'status', 'sent', 'mode_verified', 'times', 'warnings', 'codes', 'rows'}
 _bridge = components.declare_component('assistant_bridge', path=str(Path(__file__).resolve().parent / 'component'))
 
@@ -66,13 +73,112 @@ MESSAGES = {
 }
 
 
-def _difference_fits(text, differing):
-    """Only words, measures and claim numbers of this test, and it names a real difference or says that there is none."""
-    if not 0 < len(text) <= 400 or re.search(r"""[^A-Za-z0-9 .,;:()'"’“”/%±≥≤=+\-–—]""", text): return False
-    rest = _MEASURES.sub(' ', _CLAIM_NUMBERS.sub(' ', text)); low = text.lower()
-    if re.search(r'\d', rest) or any(w.lower() not in _WORDS for w in re.findall('[A-Za-z]+', rest)): return False
-    says_none = re.match(r'(none|no (technical )?differences?|identical|same)\b', low) is not None
-    return not says_none and any(term in low for f in differing for term in _NAMED_BY[f]) if differing else says_none
+def _signs(low, il, ep):
+    """The text as signs: I and E are the two claims of this row, B both, w m s c r features. None if anything is not understood.
+    Also the earlier claims named as the source of a feature."""
+    sources = []
+    def claim(m):
+        name = f'{m[1].upper()} {m[2]}' if m[2] else (il if m[1] == 'il' else ep)
+        if name in (il, ep): return ' #I ' if name == il else ' #E '
+        sources.append(name); return ' #P '
+    def plain_claims(m): sources.append(tuple(n for n in m.groups() if n)); return ' #P '
+    for sign, pattern in _FEATURES.items(): low = re.sub(pattern, f' #{sign} ', low)
+    low = re.sub(r'\b(?:the |exactly )*same(?= +#[wmscr])', '', low)
+    low = re.sub(r'\b(requires?|specif(?:y|ies)|states?|mandates?|demands?) that\b', r'\1', low)
+    low = re.sub(r'\b(?:in contrast to|as opposed to|(?:as |when )?compared (?:to|with)|in comparison (?:to|with))\b', ' unlike ', low)
+    low = re.sub(r'\bdoes(?= *(?:[;,.)]|$))', ' has ', low)
+    low = re.sub(r'\b(?:claims? )?(il|ep)(?: claims?)?(?: ([1-5])\b(?!\.\d))?(?![\w])', claim, low)
+    low = re.sub(r'\bclaims? ([1-5])\b(?!\.\d)(?: (?:and|or|to) ([1-5])\b(?!\.\d))?', plain_claims, low)
+    low = re.sub(r'[;.()]| [-–—] ', ' ; ', low).replace(',', ' , ').replace(':', ' ')
+    out = ''
+    for word in low.split():
+        if word[0] == '#': out += word[1:]
+        elif word in ';,': out += word
+        elif word in _SIGN_OF: out += _SIGN_OF[word]
+        else: return None, sources
+    return out, sources
+
+
+def _statements(signs):
+    """The single statements, each about one claim, both claims, or neither named."""
+    signs = re.sub(r'[,;&]*;[,;&]*', ';', re.sub(r',+&?', ',', signs)).strip(',;')
+    signs = re.sub(r'(?<=[wmscr])[,&](?=[wmscr])', '', signs)                       # a list of features
+    signs = re.sub(r'(^|;)@?([IE]),(?=[wmscr])', r'\1\2', signs)                    # "In IL 5, a remote control ..."
+    signs = re.sub(r'(^|;)<([IE]),([^;,&]*)', r'\1\3<\2', signs)                    # "Unlike IL 5, EP 5 ..."
+    signs = re.sub(r'[,;]<', '<', signs)
+    signs = re.sub(r'(?:I&E|E&I)B?|B(?:I&E|E&I)', 'B', signs)
+    signs = re.sub(r'\+*(?:@P)(?:&@?P)*', '+P', signs).replace('@', '')
+    signs = re.sub(r'(^|[;,&])\?([wmscr]+)([IE])\+([IE])(?=$|[;,&])', r'\1?\2\3;+\4', signs)   # "the optional x of IL 5 is mandatory in EP 5"
+    signs = re.sub(r'(^|[;,&])([IE][^IEB;,&<]*[wmscr])([-?]\+*[IE])(?=$|[;,&])', r'\1\2;\3', signs)   # "EP 5 requires x not required by IL 5"
+    signs = re.sub(r'(^|[;,&])([IE]-\+*[wmscr]+)([IE])(?=$|[;,&])', r'\1\2<\3', signs)   # "IL 5 lacks the x of EP 5"
+    return [re.sub(r'\++', '+', s) for s in re.split('[;,&]', signs)]
+
+
+def _difference_fits(text, il, ep):
+    """Every statement must be understood and true for the invented claims, and one must name a real difference (or "none" if there is
+    none). A claim to which a requirement is wrongly attributed, or two statements that contradict each other, are thus refused."""
+    if not 0 < len(text) <= 400 or re.search(r"""[^A-Za-z0-9 .,;:()'"’“”/±≥=>+\-–—]""", text): return False
+    low = re.sub(r"n['’]t\b", ' not', text.lower()); low = re.sub('≥|>=', ' at least ', low); low = ' '.join(re.sub('["“”]', '', low).split()).rstrip('.')
+    own = {'I': _CLAIMS[il][1], 'E': _CLAIMS[ep][1]}; differing, shared = own['I'] ^ own['E'], own['I'] & own['E']; other = {'I': 'E', 'E': 'I'}; name = {'I': il, 'E': ep}
+    if not differing:
+        same = r'(?:identical|same|equivalent)(?: (?:technical )?(?:requirements?|scope|features?|limitations?|meaning' + ('|wording' if il in ('IL 1', 'IL 4') else '') + r'))?'
+        pair = f'(?:{il.lower()} and {ep.lower()}|{ep.lower()} and {il.lower()}|them|(?:the |both )?(?:two )?claims)'
+        begin = re.match(rf'(?:none|no (?:technical |decisive |substantive )*differences?(?: in (?:scope|requirements|(?:technical )?meaning))?(?: between {pair})?|{same})(?= *(?:[;:,.(]|$| [-–—] ))', low)
+        if not begin: return False
+        low = low[begin.end():]
+        low = re.sub(rf'(?<=[;:,.(])\s*(?:the )?{same}(?= *(?:[;,.)]|$))|(?<=[;:,.(])\s*both(?: claims)? (?:are identical|(?:require|have|recite) (?:exactly )?the same(?: (?:requirements|features|housing|lamp))?)(?= *(?:[;,.)]|$))', '', low)
+        if il[3] != ep[3]: low = re.sub(r'(?<=[;:,.(])\s*only (?:the )?claim (?:number|numbers|numbering) differs?(?= *(?:[;,.)]|$))', '', low)
+        if not re.search('[a-z0-9]', low): return True
+    else:
+        for side, mine in (('IL', 'broader' if own['I'] < own['E'] else 'narrower'), ('EP', 'narrower' if own['I'] < own['E'] else 'broader')):
+            a, b = (il, ep) if side == 'IL' else (ep, il)
+            low = re.sub(rf'\b{a.lower()} is {mine}(?: than {b.lower()})?(?= *(?:[;:,.(]|$)| (?:because|since|as)\b)( as\b)?', ' ', low)
+    signs, sources = _signs(low, il, ep)
+    if signs is None: return False
+    last_features, last_kind, named, said = set(), None, False, {'I': set(), 'E': set()}
+    for s in _statements(signs):
+        if not s: continue
+        source = 'P' in s; s = re.sub(r'\++', '+', s.replace('P', ''))
+        than = re.fullmatch(r'(.*)<([IE])', s); s = than[1] if than else s
+        who, groups = re.findall('[IEB]', s), re.findall('[wmscr]+', s); features = set(groups[0]) if groups else last_features
+        if re.search('[^IEBwmscr+?!An-]', s) or len(who) > 1 or len(groups) > 1 or any(s.count(c) > 1 for c in '-?!An') or s.count('+') > 2: return False
+        if '?' in s: s = s.replace('!', '')
+        if ('-' in s or '?' in s) and re.search('[!A]', s) or '-' in s and re.search('[?n]', s) or 'n' in s and '?' not in s: return False
+        kind = 'lacks' if '-' in s else 'optional' if '?' in s else 'requires'
+        if not features: return False
+        if not who:   # no claim named: the difference itself, or "(mandatory)" after a statement
+            if than or kind != 'requires' or '!' in s or 'n' in s or (not groups and last_kind != 'requires'): return False
+            if groups:
+                if not features <= differing: return False
+                named = True
+            sides = [k for k in 'IE' if features <= own[k]]
+        else:
+            if not groups and s in ('I', 'E', 'B'): return False
+            sides = ['I', 'E'] if who[0] == 'B' else [who[0]]; alone = than is not None or 'A' in s
+            if '!' in s:
+                if re.search('![IE]', s) or re.fullmatch(r'[wmscr]+\+?[IE]!', s): alone = True
+                elif not re.fullmatch(r'[IE]\+?!\+?[wmscr]+', s) or features != own[sides[0]]: return False   # "requires only ..."
+            if len(sides) == 2 and (alone or kind == 'optional'): return False
+            for k in sides:
+                if not (features <= own[k] if kind == 'requires' else not features & own[k] if kind == 'lacks' else features <= _OPTIONAL.get(name[k], set())): return False
+                if kind == 'requires': said[k] |= features
+            if kind == 'optional' and groups and 'm' in features and re.search(r'holding|\b15\b', low): return False   # the optional base has no such measure
+            if alone:
+                k = other[sides[0]]
+                if than and than[2] != k or not (features <= own[k] if kind != 'requires' else not features & own[k]): return False
+            if len(sides) == 1 and features & differing: named = True
+        if source:
+            if kind != 'requires' or len(sides) != 1 or not _sources_fit(sources, name[sides[0]], features): return False
+        last_features, last_kind = features, kind
+    return not differing or named and said['I'] & shared == said['E'] & shared   # a shared requirement must not look like a difference
+
+
+def _sources_fit(sources, claim, features):
+    """The claims named as the source of a feature are earlier claims of the same chain, and one of them requires it."""
+    chain = []
+    while _CLAIMS[claim][0] != 'none': claim = _CLAIMS[claim][0]; chain.append(claim)
+    named = [n for s in sources for n in ([s] if isinstance(s, str) else [f'{claim[:2]} {x}' for x in s])]
+    return all(n in chain for n in named) and features <= set().union(*(_CLAIMS[n][1] for n in named))
 
 
 def _row_fits(row):
@@ -81,7 +187,7 @@ def _row_fits(row):
     mine, theirs = _IL[il][1], _EP[ep][1]
     if len(mine ^ theirs) != min(len(mine ^ other) for _, other in _EP.values()): return False   # not a closest claim
     if relation != ('SAME' if mine == theirs else 'IL NARROWER' if mine > theirs else 'IL BROADER' if mine < theirs else 'OVERLAP'): return False
-    return _difference_fits(text, mine ^ theirs)
+    return _difference_fits(text, il, ep)
 
 
 def message(code): return MESSAGES.get(code, 'Another problem; the details are in the extension window.') + f' ({code})'

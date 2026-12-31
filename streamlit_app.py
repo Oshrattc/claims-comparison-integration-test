@@ -17,7 +17,7 @@ def show(result):
     if result['rows']:
         st.subheader('Comparison')
         st.table({c: [r[i] for r in result['rows']] for i, c in enumerate(COLUMNS)}, hide_index=True)
-        st.caption('Written by an AI about two invented documents. References, closest claims and relations agree with the known facts of these documents; the last column is checked for its subject, not for every statement.')
+        st.caption('Written by an AI about two invented documents. References, closest claims and relations agree with the known facts of these documents; so do the differences stated in the last column.')
     for c in result['warnings']: st.warning(message(c))
     if result['times']: st.write('Seconds: ' + ', '.join(f'{t} {result["times"][t]}' for t in TIMES if t in result['times']))
 
